@@ -1,4 +1,4 @@
-var juego = new Phaser.Game(290, 540, Phaser.CANVAS, "bloque_juego");
+var juego = new Phaser.Game(320, 640, Phaser.CANVAS, "bloque_juego");
 
 juego.state.add("Portada", Portada);
 juego.state.add("Juego", Juego);

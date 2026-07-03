@@ -13,6 +13,8 @@ var nivel;
 var puntosNivel;
 var velocidadEnemigos;
 var escalaCarros = 0.18;
+var anchoCarril = 80;
+var carrilesRecientes;
 var nombreJugador = "@yenner horna";
 var musicaFondo;
 var sonidoExplosion;
@@ -73,18 +75,18 @@ function dibujarCorazon(grafico, x, y, color) {
 var Portada = {
 
     preload: function(){
-        juego.load.image("bg", "img/bg.png");
+        juego.load.image("bg", "img/fondo.png");
     },
 
     create: function(){
-        fondo = juego.add.tileSprite(0, 0, 290, 540, "bg");
+        fondo = juego.add.tileSprite(0, 0, juego.width, juego.height, "bg");
 
-        var panel = juego.add.graphics(0, 0);
-        panel.beginFill(0x000000, 0.65);
-        panel.drawRoundedRect(25, 105, 240, 315, 14);
-        panel.endFill();
+        var panelTitulo = juego.add.graphics(0, 0);
+        panelTitulo.beginFill(0x000000, 0.65);
+        panelTitulo.drawRoundedRect(42, 120, 236, 170, 12);
+        panelTitulo.endFill();
 
-        var nombreJuego = juego.add.text(juego.width / 2, 170, "RUNNER\nCARS", {
+        var nombreJuego = juego.add.text(juego.width / 2, 178, "RUNNER\nCARS", {
             font: "32px Arial",
             fill: "#ffffff",
             align: "center",
@@ -93,8 +95,8 @@ var Portada = {
         });
         nombreJuego.anchor.setTo(0.5);
 
-        var autor = juego.add.text(juego.width / 2, 390, nombreJugador, {
-            font: "16px Arial",
+        var autor = juego.add.text(juego.width / 2, 262, nombreJugador, {
+            font: "20px Arial",
             fill: "#ffffff",
             align: "center",
             wordWrap: true,
@@ -113,11 +115,10 @@ var Portada = {
 var Juego = {
 
     preload: function(){
-        juego.load.image("bg", "img/bg.png");
+        juego.load.image("bg", "img/fondo.png");
         juego.load.spritesheet("carro", "img/jugador.png", 175, 375, 3);
         juego.load.image("carroMalo", "img/enemigo1.png");
         juego.load.image("carroMalo2", "img/enemigo2.png");
-        juego.load.image("gasolina", "img/gas.png");
         juego.load.spritesheet("explosion", "img/explosion.png", 108, 108, 14);
         juego.load.audio("musicaFondo", "music/fondo.mp3");
         juego.load.audio("sonidoExplosion", "music/explosion.mp3");
@@ -131,8 +132,9 @@ var Juego = {
         nivel = 1;
         velocidadEnemigos = 240;
         nivelPausado = false;
+        carrilesRecientes = [];
 
-        fondo = juego.add.tileSprite(0, 0, 290, 540, "bg");
+        fondo = juego.add.tileSprite(0, 0, juego.width, juego.height, "bg");
 
         musicaFondo = juego.add.audio("musicaFondo");
         musicaFondo.loop = true;
@@ -142,7 +144,7 @@ var Juego = {
         sonidoExplosion = juego.add.audio("sonidoExplosion");
         sonidoExplosion.volume = 0.7;
 
-        carro = juego.add.sprite(juego.width / 2, 496, "carro");
+        carro = juego.add.sprite(juego.width / 2, juego.height - 44, "carro");
         carro.anchor.setTo(0.5);
         carro.scale.setTo(escalaCarros);
         carro.frame = 1;
@@ -161,12 +163,11 @@ var Juego = {
         enemigos.setAll("checkWorldBounds", false);
 
         this.programarSiguienteEnemigo();
-
         timerPuntos = juego.time.events.loop(5000, this.sumarPunto, this);
 
         var fondoHud = juego.add.graphics(0, 0);
         fondoHud.beginFill(0x000000, 0.5);
-        fondoHud.drawRoundedRect(10, 8, 270, 44, 7);
+        fondoHud.drawRoundedRect(10, 8, 300, 44, 7);
         fondoHud.endFill();
 
         textoPuntos = juego.add.text(12, 14, "Puntos: 0", {
@@ -196,8 +197,9 @@ var Juego = {
         juego.physics.arcade.overlap(carro, enemigos, this.choqueEnemigo, null, this);
 
         this.limpiarObstaculos(enemigos);
+        this.mantenerOrdenCarriles(enemigos);
 
-        if (cursores.right.isDown && carro.position.x < 245){
+        if (cursores.right.isDown && carro.position.x < juego.width - 45){
             carro.frame = 2;
             carro.position.x += 5;
         } else if (cursores.left.isDown && carro.position.x > 45){
@@ -227,33 +229,42 @@ var Juego = {
 
         enemigo.physicsBodyType = Phaser.Physics.ARCADE;
         enemigo.loadTexture(texturaEnemigo);
-        enemigo.reset(posicion*73, 0);
+        enemigo.reset(posicion * anchoCarril, 0);
         enemigo.body.enable = true;
-        enemigo.body.velocity.y = this.calcularVelocidadEnemigo(texturaEnemigo);
+        enemigo.body.velocity.y = 0;
+        enemigo.body.velocity.y = this.calcularVelocidadEnemigo(posicion);
         enemigo.anchor.setTo(0.5);
-        this.ajustarEnemigo(enemigo, texturaEnemigo);
+        this.ajustarEnemigo(enemigo);
+        this.registrarCarril(posicion);
         this.programarSiguienteEnemigo();
     },
 
-    calcularVelocidadEnemigo: function(textura){
-        if (textura === "gasolina") {
-            return 240 + juego.rnd.integerInRange(0, 45);
+    calcularVelocidadEnemigo: function(posicion){
+        var velocidad = velocidadEnemigos + juego.rnd.integerInRange(0, nivel === 1 ? 35 : 70);
+        var velocidadMaximaCarril = null;
+
+        enemigos.forEachAlive(function(enemigo){
+            var posicionOcupada = Math.round(enemigo.position.x / anchoCarril);
+
+            if (posicionOcupada === posicion && enemigo.body.velocity.y > 0) {
+                velocidadMaximaCarril = velocidadMaximaCarril === null
+                    ? enemigo.body.velocity.y
+                    : Math.min(velocidadMaximaCarril, enemigo.body.velocity.y);
+            }
+        }, this);
+
+        if (velocidadMaximaCarril !== null) {
+            return Math.min(velocidad, velocidadMaximaCarril);
         }
 
-        return velocidadEnemigos + juego.rnd.integerInRange(0, nivel === 1 ? 45 : 110);
+        return velocidad;
     },
 
     elegirEnemigoNivelDos: function(){
-        return juego.rnd.pick(["carroMalo2", "gasolina"]);
+        return juego.rnd.pick(["carroMalo", "carroMalo2"]);
     },
 
-    ajustarEnemigo: function(enemigo, textura){
-        if (textura === "gasolina") {
-            enemigo.scale.setTo(1);
-            enemigo.body.setSize(86, 124, 0, 0);
-            return;
-        }
-
+    ajustarEnemigo: function(enemigo){
         enemigo.scale.setTo(escalaCarros);
         ajustarColisionCarro(enemigo);
     },
@@ -269,13 +280,16 @@ var Juego = {
 
         timer = juego.time.events.add(retraso, this.crearCarroMalo, this);
 
-        if (nivel === 2 && juego.rnd.integerInRange(1, 100) <= 28) {
-            juego.time.events.add(retraso + juego.rnd.integerInRange(160, 360), this.crearCarroMalo, this);
+        if (nivel === 2 && juego.rnd.integerInRange(1, 100) <= 15) {
+            juego.time.events.add(retraso + juego.rnd.integerInRange(300, 560), this.crearCarroMalo, this);
         }
     },
 
     buscarPosicionLibre: function(grupo){
         var posiciones = [1, 2, 3];
+        var enemigosActivos = 0;
+        var maximoEnemigos = nivel === 1 ? 5 : 6;
+        var distanciaMinima = nivel === 1 ? 170 : 210;
         var enemigosPorCarril = {
             1: 0,
             2: 0,
@@ -283,13 +297,14 @@ var Juego = {
         };
 
         grupo.forEachAlive(function(objeto){
-            var posicionOcupada = Math.round(objeto.position.x / 73);
+            enemigosActivos += 1;
+            var posicionOcupada = Math.round(objeto.position.x / anchoCarril);
 
             if (enemigosPorCarril[posicionOcupada] !== undefined) {
                 enemigosPorCarril[posicionOcupada] += 1;
             }
 
-            if (objeto.position.y < 80) {
+            if (objeto.position.y < distanciaMinima) {
                 var indice = posiciones.indexOf(posicionOcupada);
 
                 if (indice !== -1) {
@@ -297,6 +312,10 @@ var Juego = {
                 }
             }
         }, this);
+
+        if (enemigosActivos >= maximoEnemigos) {
+            return null;
+        }
 
         for (var carril = 1; carril <= 3; carril++) {
             if (enemigosPorCarril[carril] >= 2) {
@@ -308,11 +327,51 @@ var Juego = {
             }
         }
 
+        if (carrilesRecientes.length >= 2 && carrilesRecientes[0] === carrilesRecientes[1]) {
+            var indiceReciente = posiciones.indexOf(carrilesRecientes[0]);
+
+            if (indiceReciente !== -1 && posiciones.length > 1) {
+                posiciones.splice(indiceReciente, 1);
+            }
+        }
+
         if (posiciones.length === 0) {
             return null;
         }
 
         return posiciones[Math.floor(Math.random()*posiciones.length)];
+    },
+
+    registrarCarril: function(posicion){
+        carrilesRecientes.push(posicion);
+
+        if (carrilesRecientes.length > 2) {
+            carrilesRecientes.shift();
+        }
+    },
+
+    mantenerOrdenCarriles: function(grupo){
+        for (var carril = 1; carril <= 3; carril++) {
+            var carrosCarril = [];
+
+            grupo.forEachAlive(function(enemigo){
+                var posicionOcupada = Math.round(enemigo.position.x / anchoCarril);
+
+                if (posicionOcupada === carril) {
+                    carrosCarril.push(enemigo);
+                }
+            }, this);
+
+            carrosCarril.sort(function(a, b){
+                return b.position.y - a.position.y;
+            });
+
+            for (var i = 1; i < carrosCarril.length; i++) {
+                if (carrosCarril[i].body.velocity.y > carrosCarril[i - 1].body.velocity.y) {
+                    carrosCarril[i].body.velocity.y = carrosCarril[i - 1].body.velocity.y;
+                }
+            }
+        }
     },
 
     limpiarObstaculos: function(grupo){
@@ -383,6 +442,7 @@ var Juego = {
         nivel = 2;
         puntosNivel = 0;
         velocidadEnemigos = 500;
+        carrilesRecientes = [];
 
         enemigos.callAll("kill");
 
